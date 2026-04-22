@@ -4,6 +4,7 @@ import com.google.gson.Gson;
 import org.apache.http.HttpHeaders;
 import org.apache.jena.graph.Node;
 import org.apache.jena.graph.NodeFactory;
+import org.apache.jena.query.ARQ;
 import org.apache.jena.query.Query;
 import org.apache.jena.query.QueryFactory;
 import org.apache.jena.riot.Lang;
@@ -51,6 +52,14 @@ public class QueryExecutionPlanServlet extends HttpServlet {
 
     private final Collection<String> mimeTypes = new ArrayList<>();
 
+    private static String buildDatasourceName(String partitionstring, int family) {
+        if (partitionstring == null || partitionstring.isEmpty()) {
+            return String.valueOf(family);
+        } else {
+            return partitionstring + "_" + family;
+        }
+    }
+
     private File getConfigFile(ServletConfig config) throws IOException {
         String path = config.getServletContext().getRealPath("/");
 
@@ -77,6 +86,9 @@ public class QueryExecutionPlanServlet extends HttpServlet {
     @Override
     public void init(ServletConfig servletConfig) throws ServletException {
         try {
+            // Initialize ARQ to avoid NPE on first SPARQL query parsing
+            ARQ.init();
+            
             // load the configuration
             File configFile = getConfigFile(servletConfig);
             PartitioningServlet.config = new ConfigReader(new FileReader(configFile));
@@ -156,7 +168,7 @@ public class QueryExecutionPlanServlet extends HttpServlet {
             } else {
                 int family = getQueryStarsFamilies(star).get(0);
                 try {
-                    ds = PartitioningServlet.getDataSource(PartitioningServlet.config.getPartitionstring() + "_" + family + ".hdt");
+                    ds = PartitioningServlet.getDataSource(buildDatasourceName(PartitioningServlet.config.getPartitionstring(), family));
                 } catch (DataSourceNotFoundException e) {
                     continue;
                 }
@@ -221,8 +233,9 @@ public class QueryExecutionPlanServlet extends HttpServlet {
             try {
                 family = getQueryStarsFamilies(next).get(0);
                 System.out.println(family);
-                partitionUrl = PartitioningServlet.config.getUri() + "partition/" + PartitioningServlet.config.getPartitionstring() + "_" + family + ".hdt";
-                datasource = PartitioningServlet.getDataSource(PartitioningServlet.config.getPartitionstring() + "_" + family + ".hdt");
+                String datasourceName = buildDatasourceName(PartitioningServlet.config.getPartitionstring(), family);
+                partitionUrl = PartitioningServlet.config.getUri() + "partition/" + datasourceName;
+                datasource = PartitioningServlet.getDataSource(datasourceName);
             } catch (DataSourceNotFoundException e) {
                 System.out.println("Error getting datasource/family");
                 return QueryExecutionPlan.getNullPlan();
@@ -232,14 +245,23 @@ public class QueryExecutionPlanServlet extends HttpServlet {
         final ICostModel shippingCostModel = new FamilyShippingCostModel(PartitioningServlet.config, next, subplan);
         final ICostModel localCostModel = new StarCostModel(next, subplan);
 
-        double shipping = shippingCostModel.cost(request, datasource);
-        double local = localCostModel.cost(request, datasource);
+        double shipping = 0;
+        double local = 0;
+        try {
+            shipping = shippingCostModel.cost(request, datasource);
+            local = localCostModel.cost(request, datasource);
+        } catch (NullPointerException e) {
+            // If request parameters (speed, latency, ips) are missing, default to local execution
+            System.out.println("[DEBUG] Cost model parameters missing, defaulting to local execution");
+            shipping = Double.MAX_VALUE;
+            local = 0;
+        }
 
         QueryOperator op;
         if(local <= shipping) {
             op = new QueryOperator(partitionUrl, next);
         } else {
-            op = new QueryOperator(PartitioningServlet.config.getUri() + "molecule/" + PartitioningServlet.config.getPartitionstring() + "_" + family + ".hdt", next);
+            op = new QueryOperator(PartitioningServlet.config.getUri() + "molecule/" + buildDatasourceName(PartitioningServlet.config.getPartitionstring(), family), next);
         }
 
         QueryExecutionPlan p = new QueryExecutionPlan(op, subplan, System.currentTimeMillis() + quantum);

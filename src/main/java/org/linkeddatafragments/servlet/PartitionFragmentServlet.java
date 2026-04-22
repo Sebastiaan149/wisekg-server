@@ -83,29 +83,11 @@ public class PartitionFragmentServlet extends HttpServlet {
             System.out.println("configFile:" + configFile.getName());
             config = new ConfigReader(new FileReader(configFile));
 
+            // Share config and dataSources with PartitioningServlet
+            PartitioningServlet.config = config;
+
             System.out.println("Partitions ConfigReader =>" + config.getMoleculesdatapath());
 
-            // register data source types
-            //   for (Map.Entry<String, IDataSourceType> typeEntry : config.getDataSourceTypes().entrySet()) {
-            //     DataSourceTypesRegistry.register(typeEntry.getKey(),
-            //           typeEntry.getValue());
-            //}
-
-            // register data sources
-            //String path = config.getMoleculesdatapath() + "/hdt";
-            //File dir = new File(path);
-            //File[] files = dir.listFiles();
-
-            //for(File f : files) {
-            //    if(f.getName().endsWith(".hdt")) {
-            //        dataSources.put(f.getName(), DataSourceFactory.createMoleculeDatasource(f.getAbsolutePath()));
-            //    }
-            //}
-
-
-            //for (Map.Entry<String, JsonObject> dataSource : config.getDataSources().entrySet()) {
-            //   dataSources.put(dataSource.getKey(), DataSourceFactory.create(dataSource.getValue()));
-            // }
             // register content types
             //MIMEParse.register("text/html");
             //MIMEParse.register(Lang.RDFXML.getHeaderString());
@@ -148,6 +130,10 @@ public class PartitionFragmentServlet extends HttpServlet {
         }
 
         String dataSourceName = path.substring(1).replace("partition/", "");
+        // Remove .hdt extension if present
+        if (dataSourceName.endsWith(".hdt")) {
+            dataSourceName = dataSourceName.substring(0, dataSourceName.length() - 4);
+        }
         return PartitioningServlet.getDataSource(dataSourceName);
     }
 

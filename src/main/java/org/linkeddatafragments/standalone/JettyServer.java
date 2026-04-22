@@ -66,8 +66,8 @@ public class JettyServer {
         server.setHandler(context);
 
 
-         // add a simple Servlet at "/partition/*"
-        ServletHolder holderPartition= new ServletHolder("partition", PartitioningServlet.class);
+        // add a simple Servlet at "/molecule/*"
+        ServletHolder holderPartition= new ServletHolder("molecule", PartitioningServlet.class);
         holderPartition.setInitParameter(LinkedDataFragmentServlet.CFGFILE, config);
         context.addServlet(holderPartition, "/molecule/*");
 

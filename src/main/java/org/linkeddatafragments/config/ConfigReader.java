@@ -45,7 +45,7 @@ public class ConfigReader {
         this.baseURL = root.has("baseURL") ? root.getAsJsonPrimitive("baseURL").getAsString() : null;
         this.metadatapath = root.has("metadatapath") ? root.getAsJsonPrimitive("metadatapath").getAsString() : null;
         this.moleculesdatapath = root.has("moleculesdatapath") ? root.getAsJsonPrimitive("moleculesdatapath").getAsString() : null;
-        this.partitionstring = root.has("partstring") ? root.getAsJsonPrimitive("partstring").getAsString() : null;
+        this.partitionstring = root.has("partstring") ? root.getAsJsonPrimitive("partstring").getAsString() : "";
         this.defaultGraph = root.has("default") ? root.getAsJsonPrimitive("default").getAsString() : null;
         this.uri = root.has("uri") ? root.getAsJsonPrimitive("uri").getAsString() : null;
         for (Entry<String, JsonElement> entry : root.getAsJsonObject("datasourcetypes").entrySet()) {

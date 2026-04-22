@@ -85,6 +85,9 @@ public class PartitioningServlet extends HttpServlet {
             System.out.println("configFile:" + configFile.getName());
             config = new ConfigReader(new FileReader(configFile));
 
+            // Share config with PartitionFragmentServlet
+            PartitionFragmentServlet.config = config;
+
             System.out.println("Partitions ConfigReader =>" + config.getMoleculesdatapath());
 
             writer = new FileWriter("estimations.csv");
@@ -143,8 +146,13 @@ public class PartitioningServlet extends HttpServlet {
     public static IDataSource getDataSource(String dataSourceName) throws DataSourceNotFoundException {
         if (!dataSources.containsKey(dataSourceName)) {
             try {
-                dataSources.put(dataSourceName, DataSourceFactory.createMoleculeDatasource(config.getMoleculesdatapath() + "/hdt/" + dataSourceName));
+                String fullPath = config.getMoleculesdatapath() + "/" + dataSourceName + ".hdt";
+                System.out.println("[DEBUG] Loading datasource '" + dataSourceName + "' from path: " + fullPath);
+                dataSources.put(dataSourceName, DataSourceFactory.createMoleculeDatasource(fullPath));
+                System.out.println("[DEBUG] Successfully loaded datasource: " + dataSourceName);
             } catch (IOException e) {
+                System.out.println("[ERROR] IOException loading datasource '" + dataSourceName + "': " + e.getMessage());
+                e.printStackTrace();
                 throw new DataSourceNotFoundException(dataSourceName);
             }
         }
@@ -173,11 +181,15 @@ public class PartitioningServlet extends HttpServlet {
         }
 
         String dataSourceName = path.substring(1).replace("molecule/", "");
+        // Remove .hdt extension if present (for normalization)
+        if (dataSourceName.endsWith(".hdt")) {
+            dataSourceName = dataSourceName.substring(0, dataSourceName.length() - 4);
+        }
         // System.out.println("dataSourceName =======> " + dataSourceName);
 
         if (!dataSources.containsKey(dataSourceName)) {
             try {
-                dataSources.put(dataSourceName, DataSourceFactory.createMoleculeDatasource(config.getMoleculesdatapath() + "/hdt/" + dataSourceName));
+                dataSources.put(dataSourceName, DataSourceFactory.createMoleculeDatasource(config.getMoleculesdatapath() + "/" + dataSourceName + ".hdt"));
             } catch (IOException e) {
                 throw new DataSourceNotFoundException(dataSourceName);
             }
@@ -204,7 +216,7 @@ public class PartitioningServlet extends HttpServlet {
             if (uri.endsWith(".hdt") || uri.endsWith(".index.v1-1")) {
                 String encodings = request.getHeader("Accept-Encoding");
 
-                fileSource = config.getMoleculesdatapath() + "/hdt" + uri.substring(uri.lastIndexOf("/"));
+                fileSource = config.getMoleculesdatapath() + uri.substring(uri.lastIndexOf("/"));
             }
 
             File file = new File(fileSource);

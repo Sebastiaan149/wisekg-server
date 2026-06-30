@@ -38,13 +38,20 @@ public class FamilyShippingCostModel implements ICostModel {
         this.fileSource = datasource.getFilename();
         if(cardinality == 0)
             calculateCardinality(request, datasource);
-        //System.out.println("SmartKG Cost: " + dataTransferCost(request) + " " + communicationCost(request));
-        //return dataTransferCost(request) + communicationCost(request) + processingCost(request) + ioCost(request);
+        
+        double dataTransfer = dataTransferCost(request);
+        double communication = communicationCost(request);
+        double totalCost = dataTransfer + communication;
+        
+        System.out.println("[SHIPPING] fileSource: " + fileSource);
+        System.out.println("[SHIPPING] dataTransferCost: " + dataTransfer + " seconds");
+        System.out.println("[SHIPPING] communicationCost: " + communication + " seconds");
+        System.out.println("[SHIPPING] TOTAL: " + totalCost + " seconds");
+        
         double cpu = getCPULoad();
         if(cpu >= cpuThreshold)
             return 0.0;
-        return dataTransferCost(request) + communicationCost(request);
-        //return dataTransferCost(request);
+        return totalCost;
     }
 
     private void calculateCardinality(HttpServletRequest request, IDataSource datasource) {

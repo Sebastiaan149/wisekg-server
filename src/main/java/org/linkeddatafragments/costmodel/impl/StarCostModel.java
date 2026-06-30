@@ -39,11 +39,15 @@ public class StarCostModel implements ICostModel {
         if(cardinality == 0)
             calculateCardinality(request, datasource);
 
-        //System.out.println("SPF Cost: " + dataTransferCost(request) + " " + communicationCost(request));
+        double dataTransfer = dataTransferCost(request);
+        double communication = communicationCost(request);
+        double totalCost = dataTransfer + communication;
+        
+        System.out.println("[LOCAL] dataTransferCost: " + dataTransfer + " seconds");
+        System.out.println("[LOCAL] communicationCost: " + communication + " seconds");
+        System.out.println("[LOCAL] TOTAL: " + totalCost + " seconds");
 
-        //return dataTransferCost(request) + communicationCost(request) + processingCost(request);
-        return dataTransferCost(request) + communicationCost(request);
-        //return dataTransferCost(request);
+        return totalCost;
     }
 
     private void calculateCardinality(HttpServletRequest request, IDataSource dataSource) {

@@ -43,11 +43,6 @@ public class FamilyShippingCostModel implements ICostModel {
         double communication = communicationCost(request);
         double totalCost = dataTransfer + communication;
         
-        System.out.println("[SHIPPING] fileSource: " + fileSource);
-        System.out.println("[SHIPPING] dataTransferCost: " + dataTransfer + " seconds");
-        System.out.println("[SHIPPING] communicationCost: " + communication + " seconds");
-        System.out.println("[SHIPPING] TOTAL: " + totalCost + " seconds");
-        
         double cpu = getCPULoad();
         if(cpu >= cpuThreshold)
             return 0.0;

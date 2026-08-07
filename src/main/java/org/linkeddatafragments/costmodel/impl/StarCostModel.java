@@ -43,10 +43,6 @@ public class StarCostModel implements ICostModel {
         double communication = communicationCost(request);
         double totalCost = dataTransfer + communication;
         
-        System.out.println("[LOCAL] dataTransferCost: " + dataTransfer + " seconds");
-        System.out.println("[LOCAL] communicationCost: " + communication + " seconds");
-        System.out.println("[LOCAL] TOTAL: " + totalCost + " seconds");
-
         return totalCost;
     }
 

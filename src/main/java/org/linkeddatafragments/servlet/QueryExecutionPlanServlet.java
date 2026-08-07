@@ -207,7 +207,6 @@ public class QueryExecutionPlanServlet extends HttpServlet {
         if(stars.size() == 0) return subplan;
         StarString next = null;
 
-        System.out.println(stars.toString());
         if(subplan.isNullPlan()) {
             next = getFirstStar(stars);
         } else {
@@ -216,7 +215,6 @@ public class QueryExecutionPlanServlet extends HttpServlet {
 
         if(next == null) return subplan;
 
-        System.out.println(next.toString());
 
         boundVars.addAll(next.getVariables());
 
@@ -232,7 +230,6 @@ public class QueryExecutionPlanServlet extends HttpServlet {
         } else {
             try {
                 family = getQueryStarsFamilies(next).get(0);
-                System.out.println(family);
                 String datasourceName = buildDatasourceName(PartitioningServlet.config.getPartitionstring(), family);
                 partitionUrl = PartitioningServlet.config.getUri() + "partition/" + datasourceName;
                 datasource = PartitioningServlet.getDataSource(datasourceName);

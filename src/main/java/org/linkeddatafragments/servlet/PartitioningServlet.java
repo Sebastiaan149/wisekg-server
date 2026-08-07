@@ -147,9 +147,7 @@ public class PartitioningServlet extends HttpServlet {
         if (!dataSources.containsKey(dataSourceName)) {
             try {
                 String fullPath = config.getMoleculesdatapath() + "/" + dataSourceName + ".hdt";
-                System.out.println("[DEBUG] Loading datasource '" + dataSourceName + "' from path: " + fullPath);
                 dataSources.put(dataSourceName, DataSourceFactory.createMoleculeDatasource(fullPath));
-                System.out.println("[DEBUG] Successfully loaded datasource: " + dataSourceName);
             } catch (IOException e) {
                 System.out.println("[ERROR] IOException loading datasource '" + dataSourceName + "': " + e.getMessage());
                 e.printStackTrace();

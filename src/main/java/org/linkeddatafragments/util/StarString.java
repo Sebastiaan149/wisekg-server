@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Objects;
 
 public class StarString {
+    private static final String RDF_TYPE = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
     private CharSequence subject;
     private List<Tuple<CharSequence, CharSequence>> triples = new ArrayList<>();
 
@@ -59,6 +60,26 @@ public class StarString {
         }
 
         return ret;
+    }
+
+    /**
+     * Returns whether this star contains an rdf:type statement.
+     */
+    public boolean isHasType() {
+        return getClassValue() != null;
+    }
+
+    /**
+     * Returns the object of the first rdf:type statement, or {@code null} when
+     * this star does not constrain a class.
+     */
+    public String getClassValue() {
+        for (Tuple<CharSequence, CharSequence> triple : triples) {
+            if (RDF_TYPE.contentEquals(triple.x) && triple.y != null) {
+                return triple.y.toString();
+            }
+        }
+        return null;
     }
 
     public int size() {

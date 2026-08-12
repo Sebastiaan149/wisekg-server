@@ -159,18 +159,28 @@ public class QueryExecutionPlanServlet extends HttpServlet {
         long low = Long.MAX_VALUE;
         for(StarString star : stars) {
             IDataSource ds;
-            if(star.size() == 1 || hasInfrequent(star)) {
+            if(star.size() == 1 || hasInfrequent(star) || !hasConcreteType(star)) {
                 try {
                     ds = LinkedDataFragmentServlet.getDefaultDatasource();
                 } catch (DataSourceNotFoundException e) {
                     continue;
                 }
             } else {
-                int family = getQueryStarsFamilies(star).get(0);
-                try {
-                    ds = PartitioningServlet.getDataSource(buildDatasourceName(PartitioningServlet.config.getPartitionstring(), family));
-                } catch (DataSourceNotFoundException e) {
-                    continue;
+                List<Integer> matchingFamilies = getQueryStarsFamilies(star);
+                if (matchingFamilies.size() == 1) {
+                    int family = matchingFamilies.get(0);
+                    try {
+                        ds = PartitioningServlet.getDataSource(
+                                buildDatasourceName(PartitioningServlet.config.getPartitionstring(), family));
+                    } catch (DataSourceNotFoundException e) {
+                        continue;
+                    }
+                } else {
+                    try {
+                        ds = LinkedDataFragmentServlet.getDefaultDatasource();
+                    } catch (DataSourceNotFoundException e) {
+                        continue;
+                    }
                 }
             }
 
@@ -221,7 +231,7 @@ public class QueryExecutionPlanServlet extends HttpServlet {
         int family = 0;
         IDataSource datasource;
         String partitionUrl;
-        if(next.size() == 1 || hasInfrequent(next)) {
+        if(next.size() == 1 || hasInfrequent(next) || !hasConcreteType(next)) {
             QueryOperator operator = new QueryOperator(PartitioningServlet.config.getUri() + PartitioningServlet.config.getDefaultGraph(), next);
             List<StarString> lst = new ArrayList<>(stars);
             lst.remove(next);
@@ -229,7 +239,17 @@ public class QueryExecutionPlanServlet extends HttpServlet {
             return createExecutionPlan(lst, p, request, boundVars);
         } else {
             try {
-                family = getQueryStarsFamilies(next).get(0);
+                List<Integer> matchingFamilies = getQueryStarsFamilies(next);
+                if (matchingFamilies.size() != 1) {
+                    QueryOperator operator = new QueryOperator(
+                            PartitioningServlet.config.getUri() + PartitioningServlet.config.getDefaultGraph(), next);
+                    List<StarString> remainingStars = new ArrayList<>(stars);
+                    remainingStars.remove(next);
+                    QueryExecutionPlan plan = new QueryExecutionPlan(
+                            operator, subplan, System.currentTimeMillis() + quantum);
+                    return createExecutionPlan(remainingStars, plan, request, boundVars);
+                }
+                family = matchingFamilies.get(0);
                 String datasourceName = buildDatasourceName(PartitioningServlet.config.getPartitionstring(), family);
                 partitionUrl = PartitioningServlet.config.getUri() + "partition/" + datasourceName;
                 datasource = PartitioningServlet.getDataSource(datasourceName);
@@ -274,6 +294,17 @@ public class QueryExecutionPlanServlet extends HttpServlet {
             }
         }
         return false;
+    }
+
+    /**
+     * A typed family is complete only when the star fixes rdf:type. Stars
+     * without a concrete type may span multiple typed family partitions and
+     * must be evaluated against the complete dataset.
+     */
+    private boolean hasConcreteType(StarString star) {
+        return star.isHasType()
+                && star.getClassValue() != null
+                && !star.getClassValue().contains("?");
     }
 
     private ArrayList<Integer> intersection(List<Integer> starQueryFamilies, List<Integer> tripleFamilyList) {

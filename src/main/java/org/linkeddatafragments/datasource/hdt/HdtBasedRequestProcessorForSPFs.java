@@ -242,10 +242,18 @@ public class HdtBasedRequestProcessorForSPFs
             Tuple<Long, Long> initialKey = new Tuple<>(requestHash, offset);
             IteratorStarString results;
 
-            if (pageCache.containsKey(initialKey)) {
+            // Claim cached iterators atomically. Two concurrent clients can
+            // issue byte-identical SPF page requests; sharing the same mutable
+            // iterator lets one request consume entries between the other's
+            // hasNext() and next() calls, producing null stars and HTTP 500s.
+            synchronized (pageCache) {
                 results = pageCache.get(initialKey);
-                isNew = false;
-            } else {
+                if (results != null) {
+                    pageCache.remove(initialKey);
+                    isNew = false;
+                }
+            }
+            if (isNew) {
                 results = datasource.searchStarBindings(star, bindings, characteristicSets);
             }
 
@@ -302,10 +310,11 @@ public class HdtBasedRequestProcessorForSPFs
 
             boolean isLastPage = found < limit;
 
-            pageCache.remove(initialKey);
             if (results.hasNext()) {
                 Tuple<Long, Long> key = new Tuple<>(requestHash, (long) count);
-                pageCache.put(key, results);
+                synchronized (pageCache) {
+                    pageCache.put(key, results);
+                }
             }
 
             return new StarPatternFragmentImpl(stars, estimatedValid, request.getFragmentURL(), request.getDatasetURL(), request.getPageNumber(), isLastPage, found);

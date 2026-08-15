@@ -37,12 +37,12 @@ import java.io.FileReader;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
-import java.util.stream.Collectors;
 
 public class QueryExecutionPlanServlet extends HttpServlet {
     private final static long serialVersionUID = 1L;
     private static HashMap<Node, List> familiesHashedByPredicate = null;
     private static long quantum = 300000L;
+    private static final long MAX_COMBINED_SHIPPING_TRIPLES = 100000L;
 
     // Parameters
     /**
@@ -159,7 +159,7 @@ public class QueryExecutionPlanServlet extends HttpServlet {
         long low = Long.MAX_VALUE;
         for(StarString star : stars) {
             IDataSource ds;
-            if(star.size() == 1 || hasInfrequent(star) || !hasConcreteType(star)) {
+            if(star.size() == 1 || hasInfrequent(star)) {
                 try {
                     ds = LinkedDataFragmentServlet.getDefaultDatasource();
                 } catch (DataSourceNotFoundException e) {
@@ -167,7 +167,7 @@ public class QueryExecutionPlanServlet extends HttpServlet {
                 }
             } else {
                 List<Integer> matchingFamilies = getQueryStarsFamilies(star);
-                if (matchingFamilies.size() == 1) {
+                if (matchingFamilies.size() == 1 && isMaterializedFamily(matchingFamilies.get(0))) {
                     int family = matchingFamilies.get(0);
                     try {
                         ds = PartitioningServlet.getDataSource(
@@ -231,7 +231,7 @@ public class QueryExecutionPlanServlet extends HttpServlet {
         int family = 0;
         IDataSource datasource;
         String partitionUrl;
-        if(next.size() == 1 || hasInfrequent(next) || !hasConcreteType(next)) {
+        if(next.size() == 1 || hasInfrequent(next)) {
             QueryOperator operator = new QueryOperator(PartitioningServlet.config.getUri() + PartitioningServlet.config.getDefaultGraph(), next);
             List<StarString> lst = new ArrayList<>(stars);
             lst.remove(next);
@@ -240,7 +240,22 @@ public class QueryExecutionPlanServlet extends HttpServlet {
         } else {
             try {
                 List<Integer> matchingFamilies = getQueryStarsFamilies(next);
-                if (matchingFamilies.size() != 1) {
+                if (matchingFamilies.size() > 1) {
+                    String combinedControl = getCombinedShippingControl(matchingFamilies);
+                    String fallbackControl = stars.size() == 1 && subplan.isNullPlan()
+                            ? "tpf"
+                            : PartitioningServlet.config.getUri() + PartitioningServlet.config.getDefaultGraph();
+                    QueryOperator operator = new QueryOperator(
+                            combinedControl != null
+                                    ? combinedControl
+                                    : fallbackControl, next);
+                    List<StarString> remainingStars = new ArrayList<>(stars);
+                    remainingStars.remove(next);
+                    QueryExecutionPlan plan = new QueryExecutionPlan(
+                            operator, subplan, System.currentTimeMillis() + quantum);
+                    return createExecutionPlan(remainingStars, plan, request, boundVars);
+                }
+                if (matchingFamilies.isEmpty()) {
                     QueryOperator operator = new QueryOperator(
                             PartitioningServlet.config.getUri() + PartitioningServlet.config.getDefaultGraph(), next);
                     List<StarString> remainingStars = new ArrayList<>(stars);
@@ -250,6 +265,18 @@ public class QueryExecutionPlanServlet extends HttpServlet {
                     return createExecutionPlan(remainingStars, plan, request, boundVars);
                 }
                 family = matchingFamilies.get(0);
+                if (!isMaterializedFamily(family)) {
+                    QueryOperator operator = new QueryOperator(
+                            stars.size() == 1 && subplan.isNullPlan()
+                                    ? "tpf"
+                                    : PartitioningServlet.config.getUri() + PartitioningServlet.config.getDefaultGraph(),
+                            next);
+                    List<StarString> remainingStars = new ArrayList<>(stars);
+                    remainingStars.remove(next);
+                    QueryExecutionPlan plan = new QueryExecutionPlan(
+                            operator, subplan, System.currentTimeMillis() + quantum);
+                    return createExecutionPlan(remainingStars, plan, request, boundVars);
+                }
                 String datasourceName = buildDatasourceName(PartitioningServlet.config.getPartitionstring(), family);
                 partitionUrl = PartitioningServlet.config.getUri() + "partition/" + datasourceName;
                 datasource = PartitioningServlet.getDataSource(datasourceName);
@@ -297,14 +324,47 @@ public class QueryExecutionPlanServlet extends HttpServlet {
     }
 
     /**
-     * A typed family is complete only when the star fixes rdf:type. Stars
-     * without a concrete type may span multiple typed family partitions and
-     * must be evaluated against the complete dataset.
+     * Encode a complete set of small, materialized normal-family partitions
+     * as one plan control. Large family unions remain server-evaluated so a
+     * client never materializes an unbounded result merely because partitions
+     * happen to exist.
      */
-    private boolean hasConcreteType(StarString star) {
-        return star.isHasType()
-                && star.getClassValue() != null
-                && !star.getClassValue().contains("?");
+    private String getCombinedShippingControl(List<Integer> matchingFamilies) {
+        long triples = 0L;
+        List<String> controls = new ArrayList<>();
+        for (Integer familyId : matchingFamilies) {
+            Family family = FamiliesConfig.getInstance().getFamilyByID(familyId);
+            if (family.getNumTriples() <= 0) {
+                // A zero count denotes a non-materialized (not empty)
+                // partition in this metadata format, so shipping only the
+                // remaining files would produce an incomplete answer.
+                return null;
+            }
+            triples += family.getNumTriples();
+            if (triples > MAX_COMBINED_SHIPPING_TRIPLES) {
+                return null;
+            }
+            String datasourceName = buildDatasourceName(
+                    PartitioningServlet.config.getPartitionstring(), familyId);
+            File partition = new File(
+                    PartitioningServlet.config.getMoleculesdatapath(), datasourceName + ".hdt");
+            if (!partition.isFile()) {
+                return null;
+            }
+            controls.add(PartitioningServlet.config.getUri() + "molecule/" + datasourceName);
+        }
+        return controls.isEmpty() ? null : String.join("|", controls);
+    }
+
+    private boolean isMaterializedFamily(Integer familyId) {
+        Family family = FamiliesConfig.getInstance().getFamilyByID(familyId);
+        if (family == null || family.getNumTriples() <= 0) {
+            return false;
+        }
+        String datasourceName = buildDatasourceName(
+                PartitioningServlet.config.getPartitionstring(), familyId);
+        return new File(
+                PartitioningServlet.config.getMoleculesdatapath(), datasourceName + ".hdt").isFile();
     }
 
     private ArrayList<Integer> intersection(List<Integer> starQueryFamilies, List<Integer> tripleFamilyList) {
@@ -351,35 +411,13 @@ public class QueryExecutionPlanServlet extends HttpServlet {
                 starQueryFamilies = intersection(starQueryFamilies,
                         familiesHashedByPredicate.get(NodeFactory.createURI(stmt.getPredicate().toString())));
             }
-            List<Integer> starQueryGroupedFamilies = starQueryFamilies.stream().filter(familyId
-                    -> FamiliesConfig.getInstance().getFamilyByID(familyId).isGrouped()).collect(Collectors.toList());
-            if (starQueryGroupedFamilies.isEmpty()) {
-                queryStarsFamilies.addAll(starQueryFamilies);
-            } else if (starQueryGroupedFamilies.size() == 1) {
-                queryStarsFamilies.addAll(starQueryGroupedFamilies);
-            } else if (starQueryGroupedFamilies.size() > 1) {
-                Optional<Integer> PartitionId = starQueryGroupedFamilies.stream().min((f1, f2) -> Integer.compare(
-                        FamiliesConfig.getInstance().getFamilyByID(f1).getPredicateSet().size(),
-                        FamiliesConfig.getInstance().getFamilyByID(f2).getPredicateSet().size()));
-                Family familySolution = FamiliesConfig.getInstance().getFamilyByID(PartitionId.get());
-
-                List<Integer> sourceSet = familySolution.getSourceSet();
-
-                if (sourceSet != null) {
-                    if (familySolution.isOriginalFamily()) {
-                        sourceSet.add(familySolution.getIndex());
-                    }
-                    queryStarsFamilies.addAll(sourceSet);
-                } else {
-                    queryStarsFamilies.addAll(new ArrayList<>(Arrays.asList(PartitionId.get())));
-                }
-            } else {
-                // Todo remove this part
-                //System.out.println("1 predicate star");
-                List<Integer> starQueryDetailedFamilies = starQueryFamilies.stream().filter(
-                        familyId -> !(FamiliesConfig.getInstance().getFamilyByID(familyId)).isGrouped()).collect(Collectors.toList());
-                queryStarsFamilies.addAll(starQueryDetailedFamilies);
-            }
+            // Normal SmartKG predicate-family partitions are a disjoint cover
+            // of matching subjects. Selecting only the smallest grouped
+            // family is an estimate shortcut, not a sound query answer: it
+            // omitted valid families (for example 278 C3 bindings). Return the
+            // complete intersection and let the plan choose bounded combined
+            // shipping or complete-dataset SPF evaluation.
+            queryStarsFamilies.addAll(starQueryFamilies);
         }
         return queryStarsFamilies;
     }
